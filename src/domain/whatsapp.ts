@@ -23,7 +23,7 @@ export function parseReceipt(value: unknown, currency: string): ReceiptData {
   return receipt
 }
 
-export type WhatsAppCommand = { kind: 'balance' | 'week' | 'tomorrow' | 'help' | 'undo' | 'stop' | 'start' }
+export type WhatsAppCommand = { kind: 'balance' | 'week' | 'tomorrow' | 'help' | 'undo' | 'stop' | 'start' | 'chat' }
   | { kind: 'add'; amountCents: number; category: string }
 
 export function parseWhatsAppCommand(text: string): WhatsAppCommand {
@@ -33,6 +33,10 @@ export function parseWhatsAppCommand(text: string): WhatsAppCommand {
     amanhã: 'tomorrow', amanha: 'tomorrow', help: 'help', ajuda: 'help', undo: 'undo', desfazer: 'undo',
     stop: 'stop', parar: 'stop', start: 'start', iniciar: 'start',
   }
+  // Only explicit help requests show the command menu
+  if (/^(help|ajuda|menu)$/i.test(normalized)) return { kind: 'help' }
+  // Greetings go to AI chat for a natural welcome
+  if (/^(hi|hello|hey|oi|olá|ola|bom dia|boa tarde|boa noite)$/i.test(normalized)) return { kind: 'chat' }
   if (commands[normalized]) return { kind: commands[normalized] } as WhatsAppCommand
   const add = /^(?:add|adicionar)\s+€?\s*(\d{1,6}(?:[.,]\d{1,2})?)\s+(.{1,80})$/i.exec(text.trim())
   if (add) {
@@ -40,7 +44,8 @@ export function parseWhatsAppCommand(text: string): WhatsAppCommand {
     const amountCents = Number(whole) * 100 + Number(fraction.padEnd(2, '0'))
     if (amountCents > 0 && amountCents <= 100_000_000) return { kind: 'add', amountCents, category: add[2].trim() }
   }
-  return { kind: 'help' }
+  // Anything unrecognized goes to AI chat
+  return { kind: 'chat' }
 }
 
 export function localClock(now: Date, timezone = 'Europe/Dublin') {
