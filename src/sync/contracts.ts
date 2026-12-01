@@ -7,6 +7,7 @@ export type SyncEntityType =
   | 'categories'
   | 'transactions'
   | 'recurring_rules'
+  | 'savings_goals'
   | 'settings'
 export type SyncOperationEntityType = SyncEntityType | 'transaction'
 

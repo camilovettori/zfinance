@@ -8,8 +8,8 @@ import { IndexedDbSyncQueue } from './queue'
 import { publishSyncStatus } from './status'
 
 const LINK_KEY = 'sync-link'
-// Older cursors can skip historical transactions missing from a device snapshot.
-const CURSOR_KEY = 'sync-cursor-v2'
+// Older clients advanced their cursor without reading savings goals.
+const CURSOR_KEY = 'sync-cursor-v3'
 const DEVICE_KEY = 'sync-device-id'
 
 type StateAccess = {
@@ -56,6 +56,7 @@ export class SyncCoordinator {
   private readonly state: StateAccess
   private readonly householdId: string
   readonly deviceId: string
+  private checkedLegacyGoals = false
   private readonly maximumAttempts: number
 
   constructor(
@@ -103,6 +104,7 @@ export class SyncCoordinator {
     for (const change of diffSyncEntities(previous, next)) {
       if (change.record.entityType === 'household_members') continue
       const metadata = await this.db.entitySyncMetadata.get(entityKey(change.record.entityType, change.record.entityId))
+      if (change.record.entityType === 'savings_goals' && !metadata && change.operation === 'update') change.operation = 'create'
       const operation = await this.queue.enqueueCoalesced({
         id: crypto.randomUUID(), householdId: this.householdId, entityType: change.record.entityType,
         entityId: change.record.entityId, operation: change.operation, payload: change.record.payload,
@@ -424,6 +426,18 @@ export class SyncCoordinator {
       const saved = await this.state.save(ensureCalculatedState(local))
       for (const remote of applied) await this.storeRemoteMetadata(remote)
       this.state.changed?.(saved)
+    }
+    if (!this.checkedLegacyGoals && local.household.id === this.householdId) {
+      // Prior releases stored goals only on this device. Import each unknown ID once.
+      for (const record of stateEntities(local).filter(item => item.entityType === 'savings_goals')) {
+        const known = await this.db.entitySyncMetadata.get(entityKey(record.entityType, record.entityId))
+        if (known || (await this.queue.pendingForEntity(record.entityType, record.entityId, this.householdId)).length) continue
+        await this.queue.enqueue({ id: crypto.randomUUID(), householdId: this.householdId, entityType: record.entityType,
+          entityId: record.entityId, operation: 'create', payload: record.payload, baseVersion: 0,
+          createdAt: new Date(0).toISOString() })
+      }
+      this.checkedLegacyGoals = true
+      if (local.goals.length) await this.processQueue()
     }
     if (result.cursor) await this.db.metadata.put({ key: cursorKey, value: result.cursor, updatedAt: new Date().toISOString() })
   }

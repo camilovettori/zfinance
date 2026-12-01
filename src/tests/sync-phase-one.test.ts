@@ -380,3 +380,24 @@ describe('financial invariants at the sync boundary', () => {
     expect(() => applyRemoteEntity(value, remote('transactions', { ...item, transactionDate: '2026-08-13T10:00:00Z' }, 2))).toThrow()
   })
 })
+
+describe('shared savings goals', () => {
+  it('uploads existing goals and restores them on a second device with both contributions', async () => {
+    const goal = value.goals[0]
+    const initial = goal.currentCents
+    await coordinator.syncNow()
+    const savedGoal = provider.rows.get(`savings_goals:${goal.id}`)
+    expect(savedGoal).toBeDefined()
+    const second = { ...structuredClone(value), goals: [] }
+    let restored = applyRemoteEntity(second, savedGoal!)
+    for (const amountCents of [1250, 3400]) {
+      const transfer = { ...value.transactions[0], id: crypto.randomUUID(), type: 'transfer',
+        status: 'paid', amountCents, tags: ['savings', `goal:${goal.id}`] }
+      const event = remote('transactions', transfer)
+      restored = applyRemoteEntity(restored, event)
+      restored = applyRemoteEntity(restored, event)
+    }
+    expect(ensureCalculatedState(restored).goals[0].currentCents).toBe(initial + 4650)
+    expect(applyRemoteEntity(restored, { ...savedGoal!, deletedAt: new Date().toISOString() }).goals).toEqual([])
+  })
+})

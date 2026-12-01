@@ -4,7 +4,7 @@ import { HOMECOIN_SCHEMA } from './schema'
 import type { RemoteEntity, SyncEntityType, SyncEventHandler, SyncOperation, SyncProvider, SyncPullResult, SyncPushResult, Unsubscribe } from './contracts'
 
 const TABLES: SyncEntityType[] = [
-  'households', 'household_members', 'financial_accounts', 'categories', 'transactions', 'recurring_rules', 'settings',
+  'households', 'household_members', 'financial_accounts', 'categories', 'transactions', 'recurring_rules', 'savings_goals', 'settings',
 ]
 
 type RemoteRow = Record<string, unknown>
@@ -62,7 +62,10 @@ export class SupabaseSyncProvider implements SyncProvider {
         const table = normalizeSyncEntityType(operation.entityType)
         let response: { data: RemoteRow[] | null; error: { message: string } | null }
         if (operation.operation === 'create') {
-          response = await this.client.from(table).insert(writePayload(operation, this.deviceId)).select()
+          const payload = writePayload(operation, this.deviceId)
+          response = table === 'savings_goals'
+            ? await this.client.from(table).upsert(payload, { onConflict: 'id', ignoreDuplicates: true }).select()
+            : await this.client.from(table).insert(payload).select()
         } else {
           const patch = operation.operation === 'delete'
             ? { deleted_at: new Date().toISOString(), client_updated_at: operation.createdAt, device_id: this.deviceId }

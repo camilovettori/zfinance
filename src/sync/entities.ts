@@ -4,11 +4,13 @@ import type {
   AppState,
   Category,
   FinancialAccount,
+  FinancialGoal,
   Household,
   HouseholdMember,
   RecurringRule,
   Transaction,
 } from '@/domain/model'
+import { goalContributions } from '@/domain/calculations'
 import { createBlankState } from '@/domain/seed'
 import type { RemoteEntity, SyncEntityType, SyncOperation } from './contracts'
 
@@ -55,6 +57,12 @@ const recurringRuleSchema = z.object({
   adjustToPrevFriday: z.boolean().optional(),
 })
 
+const goalSchema = z.object({
+  id, householdId: id, name: z.string().min(1), targetCents: cents, currentCents: cents,
+  contributionBaseCents: cents, targetDate: financialDate.optional(), monthlyContributionCents: cents,
+  accountId: id.optional(), priority: z.number().int(), notes: z.string(), archived: z.boolean(),
+})
+
 const settingsSchema = z.object({
   locale: z.string(), currency: z.string(), weekStartDay: z.number().int().min(0).max(6),
   financialMonthStartDay: z.number().int().min(1).max(31),
@@ -67,6 +75,7 @@ export const entityPayloadSchemas: Record<SyncEntityType, z.ZodType> = {
   categories: categorySchema,
   transactions: transactionSchema,
   recurring_rules: recurringRuleSchema,
+  savings_goals: goalSchema,
   settings: settingsSchema,
 }
 
@@ -75,7 +84,7 @@ export function validateEntityPayload<T>(entityType: SyncEntityType, payload: un
 }
 
 type SharedSettings = Pick<AppSettings, 'locale' | 'currency' | 'weekStartDay' | 'financialMonthStartDay'>
-type SyncEntity = Household | HouseholdMember | FinancialAccount | Category | Transaction | RecurringRule | SharedSettings
+type SyncEntity = Household | HouseholdMember | FinancialAccount | Category | Transaction | RecurringRule | FinancialGoal | SharedSettings
 
 export interface StateEntityRecord {
   entityType: SyncEntityType
@@ -92,6 +101,11 @@ export function stateEntities(state: AppState): StateEntityRecord[] {
     ...state.categories.map((payload) => ({ entityType: 'categories' as const, entityId: payload.id, householdId, payload })),
     ...state.transactions.map((payload) => ({ entityType: 'transactions' as const, entityId: payload.id, householdId, payload })),
     ...state.recurringRules.map((payload) => ({ entityType: 'recurring_rules' as const, entityId: payload.id, householdId, payload })),
+    ...state.goals.map(goal => {
+      const base = goal.contributionBaseCents ?? goal.currentCents - goalContributions(state.transactions, goal.id)
+      return { entityType: 'savings_goals' as const, entityId: goal.id, householdId,
+        payload: { ...goal, currentCents: base, contributionBaseCents: base } }
+    }),
     { entityType: 'settings', entityId: householdId, householdId, payload: {
       locale: state.settings.locale, currency: state.settings.currency,
       weekStartDay: state.settings.weekStartDay, financialMonthStartDay: state.settings.financialMonthStartDay,
@@ -149,6 +163,9 @@ export function applyRemoteEntity(state: AppState, remote: RemoteEntity): AppSta
     case 'recurring_rules':
       next.recurringRules = deleted ? without(next.recurringRules, remote.id) : upsert(next.recurringRules, validateEntityPayload<RecurringRule>('recurring_rules', remote.payload))
       break
+    case 'savings_goals':
+      next.goals = deleted ? without(next.goals, remote.id) : upsert(next.goals, validateEntityPayload<FinancialGoal>('savings_goals', remote.payload))
+      break
     case 'settings':
       if (!deleted) next.settings = { ...next.settings, ...validateEntityPayload<SharedSettings>('settings', remote.payload) }
       break
@@ -171,6 +188,7 @@ export function buildRemoteHouseholdState(householdId: string, changes: RemoteEn
     categories: [],
     transactions: [],
     recurringRules: [],
+    goals: deviceState?.household.id === householdId ? [...deviceState.goals] : [],
     settings: {
       ...blank.settings,
       theme: deviceState?.settings.theme ?? blank.settings.theme,

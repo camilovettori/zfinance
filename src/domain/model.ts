@@ -155,6 +155,7 @@ export interface Budget {
 }
 
 export interface FinancialGoal {
+  contributionBaseCents?: number
   id: string
   householdId: string
   name: string

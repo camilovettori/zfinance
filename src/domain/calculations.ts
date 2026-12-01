@@ -219,10 +219,21 @@ export function applyCategorizationRules(state: AppState, transaction: Transacti
   return transaction
 }
 
+export function goalContributions(transactions: Transaction[], goalId: string) {
+  const tag = `goal:${goalId}`
+  return transactions.reduce((sum, tx) =>
+    tx.type === 'transfer' && tx.status === 'paid' && tx.tags.includes(tag) ? sum + tx.amountCents : sum, 0)
+}
+
 export function ensureCalculatedState(state: AppState): AppState {
   const withBalances = recalculateAccountBalances(state)
   return {
     ...withBalances,
+    goals: withBalances.goals.map(goal => {
+      const contributions = goalContributions(withBalances.transactions, goal.id)
+      const base = goal.contributionBaseCents ?? goal.currentCents - contributions
+      return { ...goal, contributionBaseCents: base, currentCents: base + contributions }
+    }),
     settings: {
       ...withBalances.settings,
       currency: withBalances.household.currency,

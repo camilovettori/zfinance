@@ -73,13 +73,13 @@ describe('active household runtime', () => {
     const selected = await restoreActiveSyncRuntime(client)
 
     expect(selected?.household.id).toBe(remoteHouseholdId)
-    expect(from).toHaveBeenCalledTimes(7)
+    expect(from).toHaveBeenCalledTimes(8)
     expect(received).toHaveBeenCalledWith(expect.objectContaining({ household: expect.objectContaining({ id: remoteHouseholdId }) }))
     expect((await loadState())?.accounts.map((account) => account.name)).toEqual(['Remote account'])
     expect(await activeSyncCoordinator()?.isReady()).toBe(true)
     expect(interval).toHaveBeenCalledWith(expect.any(Function), 60_000)
 
     window.dispatchEvent(new Event('focus'))
-    await waitFor(() => expect(from).toHaveBeenCalledTimes(14))
+    await waitFor(() => expect(from).toHaveBeenCalledTimes(16))
   })
 })
