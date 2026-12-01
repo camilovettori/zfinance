@@ -403,7 +403,7 @@ export class SyncCoordinator {
     const result = await this.provider.pull(cursor)
     let local = await this.state.load()
     if (!local) return
-    let changed = false
+    const applied: RemoteEntity[] = []
     for (const remote of result.changes) {
       const entityType = remoteEntityType(remote)
       const pending = await this.queue.pendingForEntity(entityType, remote.id, this.householdId)
@@ -415,11 +415,11 @@ export class SyncCoordinator {
       const metadata = await this.db.entitySyncMetadata.get(entityKey(entityType, remote.id))
       if (metadata && metadata.version >= remote.version) continue
       local = applyRemoteEntity(local, remote)
-      changed = true
-      await this.storeRemoteMetadata(remote)
+      applied.push(remote)
     }
-    if (changed) {
+    if (applied.length) {
       const saved = await this.state.save(ensureCalculatedState(local))
+      for (const remote of applied) await this.storeRemoteMetadata(remote)
       this.state.changed?.(saved)
     }
     if (result.cursor) await this.db.metadata.put({ key: cursorKey, value: result.cursor, updatedAt: new Date().toISOString() })
@@ -433,6 +433,9 @@ export class SyncCoordinator {
         publishSyncStatus({ status: 'error', message: 'Sync error', pending: 0 })
         console.error('Realtime update failed; the next pull will retry.', error)
       })
+    }, () => {
+      // Catch changes committed while the channel was joining or reconnecting.
+      void this.pull().catch(error => console.error('Realtime catch-up failed', error))
     })
   }
 
