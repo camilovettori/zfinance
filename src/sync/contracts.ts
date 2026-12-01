@@ -73,5 +73,5 @@ export type Unsubscribe = () => void
 export interface SyncProvider {
   push(operations: SyncOperation[]): Promise<SyncPushResult>
   pull(cursor?: string): Promise<SyncPullResult>
-  subscribe?(handler: SyncEventHandler): Promise<Unsubscribe>
+  subscribe?(handler: SyncEventHandler, onConnected?: () => void): Promise<Unsubscribe>
 }
