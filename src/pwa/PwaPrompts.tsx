@@ -53,7 +53,7 @@ export function PwaPrompts() {
 
   return <>
     {needRefresh ? <aside className="pwa-prompt print-hide" role="status" aria-live="polite">
-      <div><strong>New version available</strong><span>Your current work stays local until you choose to update.</span></div>
+      <div><strong>New version available</strong><span>Reload HomeCoin to use the latest version.</span></div>
       <button onClick={() => void updateServiceWorker(true)}>Update now</button>
       <button className="pwa-prompt-later" onClick={() => setNeedRefresh(false)}>Later</button>
     </aside> : null}
