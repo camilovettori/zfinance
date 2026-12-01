@@ -8,7 +8,8 @@ import { IndexedDbSyncQueue } from './queue'
 import { publishSyncStatus } from './status'
 
 const LINK_KEY = 'sync-link'
-const CURSOR_KEY = 'sync-cursor'
+// Older cursors can skip historical transactions missing from a device snapshot.
+const CURSOR_KEY = 'sync-cursor-v2'
 const DEVICE_KEY = 'sync-device-id'
 
 type StateAccess = {
@@ -176,8 +177,8 @@ export class SyncCoordinator {
         return null
       }
       const snapshot = ensureCalculatedState(buildRemoteHouseholdState(this.householdId, result.changes, deviceState))
-      for (const remote of result.changes) await this.storeRemoteMetadata(remote)
       const saved = await this.state.save(snapshot)
+      for (const remote of result.changes) await this.storeRemoteMetadata(remote)
       this.state.changed?.(saved)
       if (result.cursor) {
         const updatedAt = new Date().toISOString()
@@ -413,7 +414,9 @@ export class SyncCoordinator {
         continue
       }
       const metadata = await this.db.entitySyncMetadata.get(entityKey(entityType, remote.id))
-      if (metadata && metadata.version >= remote.version) continue
+      if (metadata && metadata.version > remote.version) continue
+      const replayTransaction = !cursor && entityType === 'transactions'
+      if (!replayTransaction && metadata?.version === remote.version) continue
       local = applyRemoteEntity(local, remote)
       applied.push(remote)
     }
