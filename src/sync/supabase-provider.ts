@@ -108,7 +108,7 @@ export class SupabaseSyncProvider implements SyncProvider {
     return { cursor: changes.at(-1)?.updatedAt ?? cursor ?? new Date().toISOString(), changes }
   }
 
-  async subscribe(handler: SyncEventHandler): Promise<Unsubscribe> {
+  async subscribe(handler: SyncEventHandler, onConnected?: () => void): Promise<Unsubscribe> {
     const channel: RealtimeChannel = this.client.channel(`homecoin:${this.householdId}`)
     for (const table of TABLES) {
       channel.on('postgres_changes', {
@@ -118,7 +118,9 @@ export class SupabaseSyncProvider implements SyncProvider {
         handler(toRemote(table, row))
       })
     }
-    await channel.subscribe()
+    channel.subscribe((status) => {
+      if (status === 'SUBSCRIBED') onConnected?.()
+    })
     return () => { void this.client.removeChannel(channel) }
   }
 }
